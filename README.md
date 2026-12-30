@@ -82,3 +82,5 @@ Needs the .NET 10 SDK. To build the installer into `dist\`:
 ```
 
 To build just the app: `dotnet build -c Release`.
+
+Publishing a GitHub release with a tag like `v1.0.1` builds the installer automatically and attaches it to the release (`.github/workflows/release.yml`).
