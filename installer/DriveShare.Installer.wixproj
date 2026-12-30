@@ -1,0 +1,12 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <!-- Built by build-installer.ps1, which publishes the app first and passes its folder as AppDir. -->
+  <PropertyGroup>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">1.0.0</ProductVersion>
+    <OutputName>DriveShare-$(ProductVersion)-x64</OutputName>
+    <DefineConstants>AppDir=$(AppDir);RepoDir=$(MSBuildThisFileDirectory)..;ProductVersion=$(ProductVersion)</DefineConstants>
+    <SuppressValidation>false</SuppressValidation>
+  </PropertyGroup>
+
+</Project>

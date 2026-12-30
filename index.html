@@ -1,0 +1,270 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DriveShare</title>
+<style>
+  :root {
+    --bg: #f3f1ec; --card: #fffdf9; --ink: #1d1c1a; --muted: #6d6a63; --line: #dcd8cf;
+    --accent: #0b5d4e; --accent-ink: #fff; --warn: #a2470b; --bad: #a11d1d; --ok: #0b5d4e;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171614; --card: #201f1c; --ink: #ece9e2; --muted: #9c988f; --line: #38352f;
+            --accent: #58c4ac; --accent-ink: #10201c; --warn: #e79a5b; --bad: #f08080; --ok: #58c4ac; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 28px 18px 60px; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  .host { color: var(--muted); }
+  .banner { border: 1px solid var(--warn); color: var(--warn); border-radius: 8px; padding: 8px 12px; margin: 12px 0; font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 16px; }
+  .top { display: flex; gap: 14px; align-items: center; }
+  .badge { width: 46px; height: 46px; border-radius: 50%; border: 2px solid var(--accent); color: var(--accent);
+           display: grid; place-items: center; font-weight: 700; font-size: 18px; flex: none; }
+  .badge.floppy, .badge.image { border-radius: 8px; }
+  .title { font-weight: 600; font-size: 17px; overflow-wrap: anywhere; }
+  .sub { color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
+  .state { margin-left: auto; font-size: 13px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .state.ready { color: var(--ok); border-color: var(--ok); }
+  .state.busy { color: var(--warn); border-color: var(--warn); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  button, .btn { font: inherit; font-size: 14px; padding: 6px 13px; border-radius: 8px; border: 1px solid var(--line);
+                 background: transparent; color: var(--ink); cursor: pointer; text-decoration: none; display: inline-block; }
+  button:hover, .btn:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button.primary:hover { color: var(--accent-ink); filter: brightness(1.1); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .panel { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .crumbs { font-size: 14px; margin-bottom: 8px; overflow-wrap: anywhere; }
+  .crumbs a, td a { color: var(--accent); text-decoration: none; cursor: pointer; }
+  .crumbs a:hover, td a:hover { text-decoration: underline; }
+  .scroll { max-height: 380px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td { padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  td.num { text-align: right; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.name { overflow-wrap: anywhere; }
+  pre { font: 13px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 6px 0 12px; }
+  h3 { font-size: 14px; margin: 12px 0 2px; }
+  .bar { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 8px 0 4px; }
+  .bar > div { height: 100%; background: var(--accent); width: 0; transition: width .4s; }
+  .msg { font-size: 14px; }
+  .msg.bad { color: var(--bad); } .msg.ok { color: var(--ok); }
+  label.check { font-size: 14px; display: inline-flex; gap: 6px; align-items: center; margin-right: 10px; }
+  .note { color: var(--muted); font-size: 13.5px; }
+  .empty { color: var(--muted); padding: 30px 0; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>DriveShare</h1><span class="host" id="host"></span></header>
+  <div id="banners"></div>
+  <div id="drives"><div class="empty">Loading drives…</div></div>
+</main>
+<script>
+const $ = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
+  return el;
+};
+const fmtSize = n => {
+  if (!n) return '';
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? n : n.toFixed(n < 10 ? 2 : 1)) + ' ' + units[i];
+};
+const post = (url, body, onProgress) => new Promise((resolve, reject) => {
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', url);
+  xhr.setRequestHeader('X-DriveShare', '1');
+  if (onProgress) xhr.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded / e.total);
+  xhr.onload = () => {
+    if (xhr.status >= 200 && xhr.status < 300) return resolve();
+    let message = 'Request failed (' + xhr.status + ')';
+    try { message = JSON.parse(xhr.responseText).error || message; } catch {}
+    reject(new Error(message));
+  };
+  xhr.onerror = () => reject(new Error('Connection to the server was lost.'));
+  xhr.send(body);
+});
+
+let info = null, lastText = null;
+const ui = {};   // per-drive view state that survives refreshes: { panel, path, listing, error, upload }
+
+function state(d) { return ui[d.id] ??= { panel: null, path: '/', listing: null, error: null, upload: null }; }
+
+async function refresh() {
+  try {
+    const text = await (await fetch('/api/drives')).text();
+    if (text === lastText) return;   // nothing changed: leave the page alone
+    lastText = text;
+    info = JSON.parse(text);
+    render();
+  } catch { /* server unreachable; keep the last view */ }
+}
+
+const forceRefresh = () => { lastText = null; return refresh(); };
+
+async function browse(d, path) {
+  const s = state(d);
+  s.panel = 'browse'; s.path = path; s.listing = null; s.error = null;
+  render();
+  const res = await fetch(`/api/browse?drive=${d.id}&path=${encodeURIComponent(path)}`);
+  const body = await res.json().catch(() => ({ error: 'Could not read the folder.' }));
+  if (res.ok) { s.listing = body.entries; s.path = body.path; } else s.error = body.error;
+  render();
+}
+
+function toggle(d, panel) {
+  const s = state(d);
+  if (s.panel === panel) { s.panel = null; render(); return; }
+  if (panel === 'browse') return browse(d, '/');
+  s.panel = panel; s.error = null; render();
+}
+
+async function upload(d, url, file) {
+  const s = state(d);
+  s.upload = { fraction: 0 }; s.error = null; render();
+  try { await post(url, file, f => { s.upload.fraction = f; renderProgress(d); }); }
+  catch (e) { s.error = e.message; }
+  s.upload = null;
+  await forceRefresh();
+}
+
+function renderProgress(d) {
+  const bar = document.querySelector(`[data-upload="${d.id}"]`);
+  if (bar) bar.style.width = (state(d).upload.fraction * 100).toFixed(1) + '%';
+}
+
+function browsePanel(d, s) {
+  const parts = s.path.split('/').filter(Boolean);
+  const crumbs = $('div', { class: 'crumbs' }, $('a', { onclick: () => browse(d, '/') }, d.letter + ':'));
+  parts.forEach((p, i) => crumbs.append(' / ', $('a', { onclick: () => browse(d, '/' + parts.slice(0, i + 1).join('/')) }, p)));
+  if (s.error) return $('div', { class: 'panel' }, crumbs, $('div', { class: 'msg bad' }, s.error));
+  if (!s.listing) return $('div', { class: 'panel' }, crumbs, $('div', { class: 'note' }, 'Reading disc…'));
+  const rows = s.listing.map(e => {
+    const full = (s.path === '/' ? '' : s.path) + '/' + e.name;
+    const link = e.dir
+      ? $('a', { onclick: () => browse(d, full) }, e.name + '/')
+      : $('a', { href: `/api/file?drive=${d.id}&path=${encodeURIComponent(full)}` }, e.name);
+    return $('tr', {}, $('td', { class: 'name' }, link), $('td', { class: 'num' }, e.dir ? '' : fmtSize(e.size)),
+      $('td', { class: 'num' }, new Date(e.modified).toLocaleDateString()));
+  });
+  return $('div', { class: 'panel' }, crumbs,
+    rows.length ? $('div', { class: 'scroll' }, $('table', {}, rows)) : $('div', { class: 'note' }, 'This folder is empty.'));
+}
+
+function connectPanel(d) {
+  const addr = location.hostname;
+  const portArg = info.iscsiPort === 3260 ? '' : ` -TargetPortalPortNumber ${info.iscsiPort}`;
+  const chapWin = info.passwordSet ? ' -AuthenticationType ONEWAYCHAP -ChapUsername driveshare -ChapSecret "<password>"' : '';
+  const chapLinux = info.passwordSet
+    ? `sudo iscsiadm -m node -T ${d.iqn} -o update -n node.session.auth.authmethod -v CHAP\n` +
+      `sudo iscsiadm -m node -T ${d.iqn} -o update -n node.session.auth.username -v driveshare\n` +
+      `sudo iscsiadm -m node -T ${d.iqn} -o update -n node.session.auth.password -v '<password>'\n` : '';
+  return $('div', { class: 'panel' },
+    $('div', { class: 'note' }, 'Attaches the whole drive to another computer, where it appears as a local ' +
+      (d.kind === 'optical' ? 'CD/DVD/Blu-ray drive' + (info.readOnly ? '.' : ' that can also burn.') : 'removable disk.') +
+      ' One computer at a time.'),
+    $('h3', {}, 'Windows (PowerShell as administrator)'),
+    $('pre', {}, `Start-Service MSiSCSI\nNew-IscsiTargetPortal -TargetPortalAddress ${addr}${portArg}\nConnect-IscsiTarget -NodeAddress ${d.iqn}${chapWin}`),
+    $('div', { class: 'note' }, `To detach: Disconnect-IscsiTarget -NodeAddress ${d.iqn}`),
+    $('h3', {}, 'Linux (open-iscsi)'),
+    $('pre', {}, `sudo iscsiadm -m discovery -t sendtargets -p ${addr}:${info.iscsiPort}\n${chapLinux}sudo iscsiadm -m node -T ${d.iqn} --login`),
+    $('div', { class: 'note' }, `To detach: sudo iscsiadm -m node -T ${d.iqn} --logout`),
+    $('h3', {}, 'macOS'),
+    $('div', { class: 'note' }, 'macOS has no built-in iSCSI initiator. Use this page instead: browse files, download the disc image' +
+      (info.readOnly ? '.' : ', or upload an image to burn.')));
+}
+
+function writePanel(d, s) {
+  const optical = d.kind === 'optical';
+  const file = $('input', { type: 'file', accept: optical ? '.iso,.img' : '.img,.ima,.vfd,.flp' });
+  const erase = $('input', { type: 'checkbox' });
+  const go = $('button', { class: 'primary', onclick: () => {
+    if (!file.files[0]) { s.error = 'Choose an image file first.'; render(); return; }
+    const what = optical ? `Burn "${file.files[0].name}" to the disc in ${d.letter}:?` : `Overwrite the floppy in ${d.letter}: with "${file.files[0].name}"? Everything on it will be replaced.`;
+    if (!confirm(what)) return;
+    upload(d, optical ? `/api/burn?drive=${d.id}&erase=${erase.checked}` : `/api/writeimage?drive=${d.id}`, file.files[0]);
+  } }, optical ? 'Upload and burn' : 'Write to floppy');
+  return $('div', { class: 'panel' },
+    $('div', { class: 'note' }, optical
+      ? 'Upload an .iso image and the server burns it to the blank disc in the drive.'
+      : 'Upload a floppy image and the server writes it to the disk in the drive.'),
+    $('div', { class: 'actions' }, file),
+    $('div', { class: 'actions' }, optical && $('label', { class: 'check' }, erase, 'Erase first (rewritable discs)'), go));
+}
+
+function card(d) {
+  const s = state(d);
+  const job = d.job;
+  const jobRunning = job && !job.done;
+  const attached = !!d.iscsiOwner;
+  const busy = attached || jobRunning || !!s.upload;
+  const canRead = d.kind !== 'image' && d.ready && !busy;
+  const canWrite = !info.readOnly && d.kind !== 'image' && !busy;
+
+  let stateText = 'No disc', stateClass = '';
+  if (attached) { stateText = 'Attached remotely'; stateClass = 'busy'; }
+  else if (jobRunning || s.upload) { stateText = 'Working'; stateClass = 'busy'; }
+  else if (d.ready) { stateText = 'Ready'; stateClass = 'ready'; }
+
+  const title = d.kind === 'image' ? d.model : (d.ready && d.label ? d.label : d.kind === 'optical' ? 'Optical drive' : 'Floppy drive');
+  const sub = [d.kind === 'image' ? 'Disk image' : d.model, d.ready && fmtSize(d.size), d.ready && d.format].filter(Boolean).join(' · ');
+
+  const el = $('section', { class: 'card' },
+    $('div', { class: 'top' },
+      $('div', { class: 'badge ' + d.kind }, d.letter || '▤'),
+      $('div', {}, $('div', { class: 'title' }, title), $('div', { class: 'sub' }, sub)),
+      $('div', { class: 'state ' + stateClass }, stateText)),
+    attached && $('div', { class: 'note', style: 'margin-top:10px' }, `In use by ${d.iscsiOwner}. It is unavailable here until that computer disconnects.`),
+    $('div', { class: 'actions' },
+      d.kind !== 'image' && $('button', { disabled: !canRead, onclick: () => toggle(d, 'browse') }, 'Browse files'),
+      (canRead || d.kind === 'image')
+        ? $('a', { class: 'btn', href: `/api/image?drive=${d.id}` }, d.kind === 'optical' ? 'Download ISO image' : 'Download image')
+        : $('button', { disabled: true }, d.kind === 'optical' ? 'Download ISO image' : 'Download image'),
+      d.kind !== 'image' && !info.readOnly && $('button', { disabled: !canWrite, onclick: () => toggle(d, 'write') }, d.kind === 'optical' ? 'Burn an image…' : 'Write an image…'),
+      d.kind !== 'image' && $('button', { disabled: busy, onclick: () => post(`/api/eject?drive=${d.id}`).catch(e => { s.error = e.message; }).then(forceRefresh) }, 'Eject'),
+      info.iscsi && $('button', { onclick: () => toggle(d, 'connect') }, 'Attach to a computer…')));
+
+  if (s.upload) el.append($('div', { class: 'panel' }, $('div', { class: 'msg' }, 'Uploading image…'),
+    $('div', { class: 'bar' }, $('div', { 'data-upload': d.id, style: `width:${(s.upload.fraction * 100).toFixed(1)}%` }))));
+  else if (job && (jobRunning || job.message)) el.append($('div', { class: 'panel' },
+    $('div', { class: 'msg ' + (job.failed ? 'bad' : job.done ? 'ok' : '') }, job.done ? job.message : `${job.phase}… ${job.percent > 0 ? Math.round(job.percent) + '%' : ''}`),
+    jobRunning && $('div', { class: 'bar' }, $('div', { style: `width:${job.percent.toFixed(1)}%` }))));
+
+  if (s.error && s.panel !== 'browse') el.append($('div', { class: 'msg bad', style: 'margin-top:10px' }, s.error));
+  if (s.panel === 'browse') el.append(canRead || s.listing ? browsePanel(d, s) : $('div', { class: 'panel note' }, 'The disc is not available right now.'));
+  if (s.panel === 'connect') el.append(connectPanel(d));
+  if (s.panel === 'write' && !s.upload && !jobRunning) el.append(writePanel(d, s));
+  return el;
+}
+
+function render() {
+  if (!info) return;
+  // Do not rebuild while the user has a file chosen in an upload form; it would clear their selection.
+  const picking = [...document.querySelectorAll('input[type=file]')].some(i => i.files.length);
+  if (picking && !Object.values(ui).some(s => s.upload || s.error)) return;
+  document.getElementById('host').textContent = 'on ' + info.host;
+  const banners = document.getElementById('banners');
+  banners.replaceChildren();
+  if (!info.passwordSet) banners.append($('div', { class: 'banner' },
+    'No password is set: anyone on this network can read' + (info.readOnly ? '' : ' and write') + ' these drives. Restart the server with --password to require one.'));
+  const root = document.getElementById('drives');
+  root.replaceChildren(...(info.drives.length ? info.drives.map(card) : [$('div', { class: 'empty' }, 'No drives are being shared.')]));
+}
+
+refresh();
+setInterval(refresh, 2500);
+</script>
+</body>
+</html>
